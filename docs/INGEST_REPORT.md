@@ -1,5 +1,6 @@
 # Day 10 Ingestion Report
 
+<!-- generated:start -->
 ## Run Summary
 
 | Environment | Job ID | Queued | Done | Skipped | Failed | Pages | Duration |
@@ -9,6 +10,7 @@
 | Local kill test (10 docs) | `0e624a3d67d24db0b37c457cb1ff5555` | 10 | 10 | 0 | 0 | 58 | Recovered (`most_tries=2`) |
 | Render live (`securecodecoach.onrender.com`) | `2e2f8c8ad7c74bbcb3f6288c0d4f33ff` | 5 | 5 | 0 | 0 | 43 | 39 s |
 | Render live batch 2 (`securecodecoach.onrender.com`) | `0647495ab21e4c828e556234454ab15d` | 5 | 3 | 2 | 0 | 33 | 59 s |
+<!-- generated:end -->
 
 ## What I learnt
 
