@@ -102,3 +102,19 @@ Extraction run: 135 ok, 4 repaired, 0 failed of 139 parsed
 - **Dead-letter & retry:** `/v1/ingest/dead-letter` returned `[]`; `scripts/ingest.py --retry-failed` confirmed all documents ingested.
 - **Deployment:** Configured Upstash Redis (`REDIS_URL`), `ADMIN_TOKEN`, and `WORKER_IN_API=true` on Render.
 - **Live Render run (`https://securecodecoach.onrender.com`):** Job `2e2f8c8ad7c74bbcb3f6288c0d4f33ff` completed `5 done, 0 failed` (`43` pages) in `39s`; second batch `0647495ab21e4c828e556234454ab15d` completed `3 done, 2 skipped, 0 failed` (`33` pages) in `59s`.
+
+
+## Answer key
+
+| # | Question | Document title | Page |
+|---|---|---|---|
+| 1 | What are the top web application security risks in OWASP Top 10? | not in my corpus | - |
+| 2 | How do I prevent SQL Injection in Python applications? | SQL Injection Prevention Cheat Sheet | 1 |
+| 3 | Why is storing plaintext passwords dangerous, and how should they be hashed? | Password Storage Cheat Sheet | 1 (Argon2id parameters on p. 3–4) |
+| 4 | What is Broken Access Control and how can it be tested? | Authorization Cheat Sheet / Authorization Testing Automation Cheat Sheet | 1 |
+| 5 | How do I mitigate Cross-Site Scripting (XSS) in web templates? | Cross Site Scripting Prevention Cheat Sheet | 1 |
+| 6 | What makes a cryptographic algorithm weak or deprecated? | Cryptographic Storage Cheat Sheet | 1 |
+| 7 | How should API keys and secrets be managed in source code? | Secrets Management Cheat Sheet | 1 |
+| 8 | What is Server-Side Request Forgery (SSRF) and how do I block it? | not in my corpus (mentioned briefly in Next.js Security Cheat Sheet, p. 1) | - |
+| 9 | How do insecure dependencies create vulnerabilities in a project? | not in my corpus | - |
+| 10 | What security logging practices help detect attacks early? | Logging Cheat Sheet | 1 |
