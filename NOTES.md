@@ -157,3 +157,21 @@ Spot checks (5 per strategy, seed 11). For each: could it answer a question on i
 
 ### One thing that went wrong today, and how I fixed it
 When adding `class Chunk(Base)` to `src/securecodecoach/db/models.py`, an indentation mismatch initially nested `Chunk` inside `IngestItem` and caused Alembic autogenerate to fail with an `IndentationError`. Resetting `models.py` and placing `Chunk` at the top-level left margin resolved it so `alembic revision --autogenerate` detected the `chunks` table and GIN index cleanly.
+### D11 · Stretch tasks
+
+1. **Try a third size (`--tokens 250`):**
+   - At `250` tokens, `structure` produced **3,112 chunks** (up from 2,451) and **597 parents** (more than double the 279 at 400 tokens). The median dropped slightly from **160** to **146** tokens, while "over the limit" jumped from **57** to **86** because many standard OWASP code blocks and tables sit between 250 and 400 tokens and are kept whole rather than split.
+   - Restored back to **400 tokens** (2,451 chunks, 57 over) so paragraphs stay paired with their code examples and tomorrow's embeddings avoid unnecessary fragmentation.
+
+2. **The worst document:**
+   - The largest document in our corpus (`Multifactor Authentication Cheat Sheet` at 400 tokens, `Kubernetes Security Cheat Sheet` at 250 tokens) represents only **3%** of all chunks — unlike a changelog or release notes file that dominates 40%+ of a corpus.
+   - However, our corpus still contains historical/deprecated pages such as `Abuse Case Cheat Sheet (Historical)`. Should historical or low-value pages stay in the corpus? **Decision:** Keep them for now because they account for under 1% of chunks and do not skew retrieval, but tag `status: historical` in metadata so retrieval filters can exclude them if they ever surface outdated guidance.
+
+3. **A table question:**
+   - Question: *"How do the four authentication patterns compare on configuration burden, operational overhead, and observability scope?"* (`Authentication Patterns Cheat Sheet`, comparison table).
+   - **Structure strategy:** Keeps the entire Markdown table intact in one chunk, so the header row (`| Pattern | Configuration & Implementation Burden | Operational Overhead | Observability Scope |`) is always present with every data row. Even when a giant table exceeds `3 * max_tokens`, `split_rows` explicitly repeats `lines[:2]` (the header + separator) on every split chunk.
+   - **Fixed strategy:** Cuts blindly at 399 tokens — in our spot check, the table split right down the middle so the continuation chunk started with `| **Service-Level Code-Mediated** |` without any column headers, making the cell values (`Medium`, `High (infra cost)`) ambiguous without the header row.
+
+4. **Semantic chunking, on paper:**
+   - **Cost per page:** Semantic chunking embeds *every individual sentence* (typically 15–25 sentences per page) before computing cosine similarity drops, multiplying embedding API calls, latency, and cost by **15x–25x** during ingestion — and it still risks cutting inside a multi-line code block or Markdown table where syntax changes look like semantic shifts.
+   - **What we get tomorrow for free:** Once we embed our structure chunks tomorrow, we get **parent-child (small-to-big) retrieval** and vector similarity over already-clean semantic units (headings + whole code blocks + tables) for a single embedding call per chunk instead of per sentence.
