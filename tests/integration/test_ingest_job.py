@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from securecodecoach.config import Settings
 from securecodecoach.db.ingest_jobs import IngestRepository
-from securecodecoach.db.models import Document, IngestItem, IngestJob, ParseFailure
+from securecodecoach.db.models import Chunk, Document, IngestItem, IngestJob, ParseFailure
 from securecodecoach.db.session import make_engine, make_sessionmaker
 from securecodecoach.llm.gateway import FakeLLM, LLMError, LLMGateway
 from securecodecoach.workers.ingest import Pace, ingest_document
@@ -33,7 +33,7 @@ async def world(database_url, tmp_path):
     engine = make_engine(settings)
     sessionmaker = make_sessionmaker(engine)
     async with sessionmaker() as session:
-        for table in (Document, ParseFailure, IngestJob):
+        for table in (Chunk, Document, ParseFailure, IngestJob):
             await session.execute(table.__table__.delete())
         await session.commit()
     (tmp_path / "fees.md").write_text("# Fee rules\n\nFees change in 2024.", encoding="utf-8")
@@ -85,6 +85,7 @@ async def test_a_document_is_ingested_once_however_often_its_job_runs(world):
     done = await world["item"](first)
     assert (done.status, done.attempts, done.pages, done.error) == ("done", 1, 1, "")
     assert await ingest_document(ctx, first) == "ignored"  # the same job, delivered twice
+    assert await world["count"](Chunk) >= 1
 
     _, (again,) = await world["queue"](world["record"]("fees.md"))  # queued a second time
     assert await ingest_document(ctx, again) == "skipped"
@@ -151,3 +152,18 @@ async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     assert await ingest_document(ctx, item_id) == "failed"
     assert "never finished" in (await world["item"](item_id)).error
     assert await world["count"](Document) == 0  # it was not touched a fourth time
+
+
+async def test_failed_extraction_still_chunks_document_and_refreshes_on_retry(world):
+    ctx, llm = world["ctx"], world["llm"]
+    _, (first,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = ["not valid json"] * 3
+    assert await ingest_document(ctx, first) == "failed"
+    assert await world["count"](Chunk) >= 1  # chunked even though extraction failed
+
+    _, (retry_item,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]
+    assert await ingest_document(ctx, retry_item) == "done"
+    async with ctx["sessionmaker"]() as session:
+        chunk = await session.scalar(select(Chunk))
+        assert chunk.metadata_["kind"] == "circular"

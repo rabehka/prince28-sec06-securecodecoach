@@ -118,3 +118,42 @@ Extraction run: 135 ok, 4 repaired, 0 failed of 139 parsed
 | 8 | What is Server-Side Request Forgery (SSRF) and how do I block it? | not in my corpus (mentioned briefly in Next.js Security Cheat Sheet, p. 1) | - |
 | 9 | How do insecure dependencies create vulnerabilities in a project? | not in my corpus | - |
 | 10 | What security logging practices help detect attacks early? | Logging Cheat Sheet | 1 |
+
+## Chunks measurement
+
+<!-- chunks:start -->
+| Strategy | Docs | Chunks | Parents | Tokens | Min | P10 | Median | P90 | Max | Tiny(<20) | Over | Dupes | Biggest doc |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| structure | 96 | 2451 | 279 | 459409 | 7 | 55 | 160 | 367 | 750 | 17 | 57 | 185 | Multifactor Authentication Cheat Sheet (3%) |
+| fixed | 96 | 1403 | 0 | 539291 | 14 | 384 | 398 | 399 | 399 | 5 | 0 | 125 | Kubernetes Security Cheat Sheet (3%) |
+
+**Token size histogram:**
+
+| Strategy | 0-50 | 50-100 | 100-200 | 200-300 | 300-400 | 400-600 | 600-1000 | 1000-inf |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| structure | 205 | 525 | 745 | 443 | 467 | 56 | 10 | 0 |
+| fixed | 7 | 6 | 34 | 19 | 1337 | 0 | 0 | 0 |
+<!-- chunks:end -->
+### D11 · My decision
+
+Spot checks (5 per strategy, seed 11). For each: could it answer a question on its own?
+
+| # | Strategy | Document, page | Tokens | Makes sense alone? | Problem (cut table, mid-sentence, no section…) |
+|---|---|---|---|---|---|
+| 1 | structure | Kubernetes Security Cheat Sheet, p. 5 | 311 | Yes | None — complete section on External API Authentication with full bullet list |
+| 2 | structure | Kubernetes Security Cheat Sheet, p. 6 | 316 | Yes | None — complete RBAC explanation and intact `kube-apiserver` bash code block |
+| 3 | structure | Kubernetes Security Cheat Sheet, p. 22 | 261 | Yes | None — complete GKE audit log & CIS benchmark bullet items |
+| 4 | structure | Application Logging Vocabulary Cheat Sheet, p. 4 | 87 | Yes | None — complete event definition and intact JSON log code block |
+| 5 | structure | Multi-Tenant Application Security Cheat Sheet, p. 12 | 47 | Yes | None — complete transaction-local tenant isolation guideline |
+| 6 | fixed | GraphQL Cheat Sheet, p. 2 | 398 | No | Cuts mid-sentence at the end ("enforcing a") and mixes two unrelated sections |
+| 7 | fixed | GraphQL Cheat Sheet, p. 3 | 395 | No | Starts mid-sentence ("to limit...") and cuts mid-sentence ("APIs using JavaScript can use") |
+| 8 | fixed | HTML5 Security Cheat Sheet, p. 1 | 399 | No | Starts mid-sentence ("via `innerHTML`") and cuts mid-sentence ("without") |
+| 9 | fixed | JSON Web Token Cheat Sheet, p. 3 | 399 | No | Starts mid-sentence and cuts off the table explanation ("Explanations: -") |
+| 10 | fixed | Laravel Cheat Sheet, p. 6 | 398 | No | Starts mid-word/sentence ("controls.") and cuts mid-sentence ("variations or by") |
+
+- The chunk that holds the answer to my question 1 ("How should passwords be stored according to the OWASP Password Storage Cheat Sheet?"): structure chunk `166` (page `4`, Argon2id section), fixed chunk `2816`. Which one would I rather show the model? **Structure chunk `166`**, because it isolates the exact `Password Hashing Algorithms > Argon2id` guidance cleanly instead of mixing unrelated authentication cross-references across a 399-token boundary.
+- I chose the **structure** strategy because it produced **2,451 chunks** (median **160 tokens**, **57** intentionally over 400 tokens to keep code blocks and tables intact) and **5 out of 5** structure spot checks were complete and self-contained with intact code fences, whereas **5 out of 5** fixed spot checks started or ended mid-sentence.
+- Chunk size: **400** tokens, because it fits a complete OWASP recommendation paragraph together with its configuration or code example while still grouping multi-chunk sections under a 1,200-token parent chunk.
+
+### One thing that went wrong today, and how I fixed it
+When adding `class Chunk(Base)` to `src/securecodecoach/db/models.py`, an indentation mismatch initially nested `Chunk` inside `IngestItem` and caused Alembic autogenerate to fail with an `IndentationError`. Resetting `models.py` and placing `Chunk` at the top-level left margin resolved it so `alembic revision --autogenerate` detected the `chunks` table and GIN index cleanly.
