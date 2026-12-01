@@ -9,8 +9,16 @@ from sqlalchemy import func, select
 
 from securecodecoach.config import Settings
 from securecodecoach.db.ingest_jobs import IngestRepository
-from securecodecoach.db.models import Chunk, Document, IngestItem, IngestJob, ParseFailure
+from securecodecoach.db.models import (
+    Chunk,
+    Document,
+    EmbeddingCache,
+    IngestItem,
+    IngestJob,
+    ParseFailure,
+)
 from securecodecoach.db.session import make_engine, make_sessionmaker
+from securecodecoach.ingest.embed import EmbeddingError, FakeEmbedder
 from securecodecoach.llm.gateway import FakeLLM, LLMError, LLMGateway
 from securecodecoach.workers.ingest import Pace, ingest_document
 
@@ -33,7 +41,7 @@ async def world(database_url, tmp_path):
     engine = make_engine(settings)
     sessionmaker = make_sessionmaker(engine)
     async with sessionmaker() as session:
-        for table in (Chunk, Document, ParseFailure, IngestJob):
+        for table in (Document, ParseFailure, IngestJob, EmbeddingCache):
             await session.execute(table.__table__.delete())
         await session.commit()
     (tmp_path / "fees.md").write_text("# Fee rules\n\nFees change in 2024.", encoding="utf-8")
@@ -85,7 +93,6 @@ async def test_a_document_is_ingested_once_however_often_its_job_runs(world):
     done = await world["item"](first)
     assert (done.status, done.attempts, done.pages, done.error) == ("done", 1, 1, "")
     assert await ingest_document(ctx, first) == "ignored"  # the same job, delivered twice
-    assert await world["count"](Chunk) >= 1
 
     _, (again,) = await world["queue"](world["record"]("fees.md"))  # queued a second time
     assert await ingest_document(ctx, again) == "skipped"
@@ -154,16 +161,43 @@ async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     assert await world["count"](Document) == 0  # it was not touched a fourth time
 
 
-async def test_failed_extraction_still_chunks_document_and_refreshes_on_retry(world):
+async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(world):
     ctx, llm = world["ctx"], world["llm"]
     _, (first,) = await world["queue"](world["record"]("fees.md"))
-    llm.script = ["not valid json"] * 3
+    llm.script = ["not json"] * 3  # the model never produces a valid record
     assert await ingest_document(ctx, first) == "failed"
-    assert await world["count"](Chunk) >= 1  # chunked even though extraction failed
+    assert (await world["item"](first)).error.startswith("extract: ")
+    chunks = await world["count"](Chunk)
+    assert chunks >= 1  # no record, but the text can still be searched
 
-    _, (retry_item,) = await world["queue"](world["record"]("fees.md"))
-    llm.script = [GOOD]
-    assert await ingest_document(ctx, retry_item) == "done"
+    _, (again,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]  # a later run succeeds: the chunks copy the new record, none is added
+    assert await ingest_document(ctx, again) == "done"
     async with ctx["sessionmaker"]() as session:
         chunk = await session.scalar(select(Chunk))
-        assert chunk.metadata_["kind"] == "circular"
+    assert chunk.metadata_["kind"] == "circular" and chunk.page_no == 1
+    assert await world["count"](Chunk) == chunks
+
+
+async def test_the_job_embeds_new_chunks_once_and_retries_when_the_provider_is_busy(world):
+    ctx, llm = world["ctx"], world["llm"]
+    ctx["embedder"] = FakeEmbedder()
+    _, (first,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]
+    assert await ingest_document(ctx, first) == "done"
+    vectors = await world["count"](EmbeddingCache)
+    assert vectors == await world["count"](Chunk) >= 1
+
+    _, (again,) = await world["queue"](world["record"]("fees.md"))
+    assert await ingest_document(ctx, again) == "skipped"  # nothing new: no call, no vector
+    assert ctx["embedder"].calls == 1 and await world["count"](EmbeddingCache) == vectors
+
+    class Busy(FakeEmbedder):
+        async def embed(self, texts, *, query=False):
+            raise EmbeddingError("HTTP 429: quota", 429)
+
+    ctx["embedder"] = Busy(model="another-model")
+    _, (third,) = await world["queue"](world["record"]("fees.md"))
+    with pytest.raises(Retry):  # a full quota heals by itself: come back later
+        await ingest_document(ctx, third)
+    assert (await world["item"](third)).status == "queued"
