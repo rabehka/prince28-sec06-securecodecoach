@@ -175,3 +175,35 @@ When adding `class Chunk(Base)` to `src/securecodecoach/db/models.py`, an indent
 4. **Semantic chunking, on paper:**
    - **Cost per page:** Semantic chunking embeds *every individual sentence* (typically 15–25 sentences per page) before computing cosine similarity drops, multiplying embedding API calls, latency, and cost by **15x–25x** during ingestion — and it still risks cutting inside a multi-line code block or Markdown table where syntax changes look like semantic shifts.
    - **What we get tomorrow for free:** Once we embed our structure chunks tomorrow, we get **parent-child (small-to-big) retrieval** and vector similarity over already-clean semantic units (headings + whole code blocks + tables) for a single embedding call per chunk instead of per sentence.
+
+## D12 · Embedding models compared
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| local:BAAI/bge-small-en-v1.5 @ 384 | 56% | 0.32 | 2,451 | 3.8 | 29 | 0.82 | 0.76 |
+| local:BAAI/bge-small-en-v1.5 @ 128 | 56% | 0.34 | 2,451 | 1.3 | 29 | 0.83 | 0.76 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | local:BAAI/bge-small-en-v1.5 @ 384 | local:BAAI/bge-small-en-v1.5 @ 128 |
+|---|---|---|---|
+| 1 | How should passwords be stored according to the OWASP Password Storage | - | - |
+| 2 | How do I prevent SQL Injection in Python applications? | 4 | 5 |
+| 3 | What is Broken Access Control and how can it be tested? | 2 | 8 |
+| 4 | How do I mitigate Cross-Site Scripting (XSS) in web templates? | 6 | 6 |
+| 5 | What makes a cryptographic algorithm weak or deprecated? | 12 | 5 |
+| 6 | How should API keys and secrets be managed in source code? | 3 | 3 |
+| 7 | What security logging practices help detect attacks early? | 17 | - |
+| 8 | How do I harden Kubernetes external API authentication and RBAC? | 1 | 1 |
+| 9 | Compare CSRF defences for cookie-based sessions and for JWTs sent in h | 2 | 1 |
+<!-- embeddings:end -->
+### D12 · Embeddings
+
+- First full run (`local:BAAI/bge-small-en-v1.5`): 2,266 chunk texts, 142 requests, 17.3 min (1,037 s). Second run: embedded=0 requests=0 (the cache hit). (Also cached 992 of 2,266 chunks on `gemini-embedding-001` before hitting the free-tier daily quota.)
+- I chose `local:BAAI/bge-small-en-v1.5` at 128 numbers (or 384 numbers for full fidelity; keeping `gemini-embedding-001` at 768 numbers configured for cloud API) because `local:BAAI/bge-small-en-v1.5@128` matched 56% Hit@5 with higher MRR (0.34 vs 0.32) using 3x less vector memory (1.3 MB vs 3.8 MB).
+- A question both models got wrong: "How should passwords be stored according to the OWASP Password Storage Cheat Sheet?". Why (the chunk, the question, or the model?): The question + page expectation — general queries about storing passwords match higher-level `Key Management Cheat Sheet` and `Cryptographic Storage Cheat Sheet` chunks (0.822–0.843) ahead of `Password Storage Cheat Sheet` p.4 (`Argon2id` details) because the query doesn't mention hashing or Argon2id explicitly.
+- Best score of my unanswerable question 6: 0.76. Lowest best score of an answerable one: 0.77 (`local:BAAI/bge-small-en-v1.5 @ 384`, Q3) / 0.80 (`@ 128`, Q3).
+
+### One thing that went wrong today, and how I fixed it
+`gemini-embedding-001` hit Google's free-tier per-minute and daily `HTTP 429` quota after embedding 992 of 2,266 chunks. Because `embedding_cache` commits batch-by-batch keyed by `(sha256, model, dims)`, all 992 vectors were preserved and I switched seamlessly to `local:BAAI/bge-small-en-v1.5` via `fastembed` on CPU to embed all 2,266 chunks with zero quota limits.
