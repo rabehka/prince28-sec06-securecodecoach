@@ -160,50 +160,50 @@ When adding `class Chunk(Base)` to `src/securecodecoach/db/models.py`, an indent
 ### D11 · Stretch tasks
 
 1. **Try a third size (`--tokens 250`):**
-   - At `250` tokens, `structure` produced **3,112 chunks** (up from 2,451) and **597 parents** (more than double the 279 at 400 tokens). The median dropped slightly from **160** to **146** tokens, while "over the limit" jumped from **57** to **86** because many standard OWASP code blocks and tables sit between 250 and 400 tokens and are kept whole rather than split.
-   - Restored back to **400 tokens** (2,451 chunks, 57 over) so paragraphs stay paired with their code examples and tomorrow's embeddings avoid unnecessary fragmentation.
+  - At `250` tokens, `structure` produced **3,112 chunks** (up from 2,451) and **597 parents** (more than double the 279 at 400 tokens). The median dropped slightly from **160** to **146** tokens, while "over the limit" jumped from **57** to **86** because many standard OWASP code blocks and tables sit between 250 and 400 tokens and are kept whole rather than split.
+  - Restored back to **400 tokens** (2,451 chunks, 57 over) so paragraphs stay paired with their code examples and tomorrow's embeddings avoid unnecessary fragmentation.
 
 2. **The worst document:**
-   - The largest document in our corpus (`Multifactor Authentication Cheat Sheet` at 400 tokens, `Kubernetes Security Cheat Sheet` at 250 tokens) represents only **3%** of all chunks — unlike a changelog or release notes file that dominates 40%+ of a corpus.
-   - However, our corpus still contains historical/deprecated pages such as `Abuse Case Cheat Sheet (Historical)`. Should historical or low-value pages stay in the corpus? **Decision:** Keep them for now because they account for under 1% of chunks and do not skew retrieval, but tag `status: historical` in metadata so retrieval filters can exclude them if they ever surface outdated guidance.
+- The largest document in our corpus (`Multifactor Authentication Cheat Sheet` at 400 tokens, `Kubernetes Security Cheat Sheet` at 250 tokens) represents only **3%** of all chunks — unlike a changelog or release notes file that dominates 40%+ of a corpus.
+  - However, our corpus still contains historical/deprecated pages such as `Abuse Case Cheat Sheet (Historical)`. Should historical or low-value pages stay in the corpus? **Decision:** Keep them for now because they account for under 1% of chunks and do not skew retrieval, but tag `status: historical` in metadata so retrieval filters can exclude them if they ever surface outdated guidance.
 
 3. **A table question:**
-   - Question: *"How do the four authentication patterns compare on configuration burden, operational overhead, and observability scope?"* (`Authentication Patterns Cheat Sheet`, comparison table).
-   - **Structure strategy:** Keeps the entire Markdown table intact in one chunk, so the header row (`| Pattern | Configuration & Implementation Burden | Operational Overhead | Observability Scope |`) is always present with every data row. Even when a giant table exceeds `3 * max_tokens`, `split_rows` explicitly repeats `lines[:2]` (the header + separator) on every split chunk.
-   - **Fixed strategy:** Cuts blindly at 399 tokens — in our spot check, the table split right down the middle so the continuation chunk started with `| **Service-Level Code-Mediated** |` without any column headers, making the cell values (`Medium`, `High (infra cost)`) ambiguous without the header row.
+- Question: *"How do the four authentication patterns compare on configuration burden, operational overhead, and observability scope?"* (`Authentication Patterns Cheat Sheet`, comparison table).
+  - **Structure strategy:** Keeps the entire Markdown table intact in one chunk, so the header row (`| Pattern | Configuration & Implementation Burden | Operational Overhead | Observability Scope |`) is always present with every data row. Even when a giant table exceeds `3 * max_tokens`, `split_rows` explicitly repeats `lines[:2]` (the header + separator) on every split chunk.
+  - **Fixed strategy:** Cuts blindly at 399 tokens — in our spot check, the table split right down the middle so the continuation chunk started with `| **Service-Level Code-Mediated** |` without any column headers, making the cell values (`Medium`, `High (infra cost)`) ambiguous without the header row.
 
 4. **Semantic chunking, on paper:**
-   - **Cost per page:** Semantic chunking embeds *every individual sentence* (typically 15–25 sentences per page) before computing cosine similarity drops, multiplying embedding API calls, latency, and cost by **15x–25x** during ingestion — and it still risks cutting inside a multi-line code block or Markdown table where syntax changes look like semantic shifts.
-   - **What we get tomorrow for free:** Once we embed our structure chunks tomorrow, we get **parent-child (small-to-big) retrieval** and vector similarity over already-clean semantic units (headings + whole code blocks + tables) for a single embedding call per chunk instead of per sentence.
+- **Cost per page:** Semantic chunking embeds *every individual sentence* (typically 15–25 sentences per page) before computing cosine similarity drops, multiplying embedding API calls, latency, and cost by **15x–25x** during ingestion — and it still risks cutting inside a multi-line code block or Markdown table where syntax changes look like semantic shifts.
+  - **What we get tomorrow for free:** Once we embed our structure chunks tomorrow, we get **parent-child (small-to-big) retrieval** and vector similarity over already-clean semantic units (headings + whole code blocks + tables) for a single embedding call per chunk instead of per sentence.
 
 ## D12 · Embedding models compared
 
 <!-- embeddings:start -->
 | Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
 |---|---|---|---|---|---|---|---|
-| local:BAAI/bge-small-en-v1.5 @ 384 | 56% | 0.32 | 2,451 | 3.8 | 29 | 0.82 | 0.76 |
-| local:BAAI/bge-small-en-v1.5 @ 128 | 56% | 0.34 | 2,451 | 1.3 | 29 | 0.83 | 0.76 |
+| local:BAAI/bge-small-en-v1.5 @ 384 | 56% | 0.32 | 2,451 | 3.8 | 12 | 0.82 | 0.76 |
+| local:BAAI/bge-base-en-v1.5 @ 768 | 67% | 0.50 | 2,451 | 7.5 | 33 | 0.78 | 0.75 |
 
 Rank of the first right chunk for every question (- = not in the top 20):
 
-| # | Question | local:BAAI/bge-small-en-v1.5 @ 384 | local:BAAI/bge-small-en-v1.5 @ 128 |
+| # | Question | local:BAAI/bge-small-en-v1.5 @ 384 | local:BAAI/bge-base-en-v1.5 @ 768 |
 |---|---|---|---|
 | 1 | How should passwords be stored according to the OWASP Password Storage | - | - |
-| 2 | How do I prevent SQL Injection in Python applications? | 4 | 5 |
-| 3 | What is Broken Access Control and how can it be tested? | 2 | 8 |
-| 4 | How do I mitigate Cross-Site Scripting (XSS) in web templates? | 6 | 6 |
-| 5 | What makes a cryptographic algorithm weak or deprecated? | 12 | 5 |
+| 2 | How do I prevent SQL Injection in Python applications? | 4 | 2 |
+| 3 | What is Broken Access Control and how can it be tested? | 2 | 2 |
+| 4 | How do I mitigate Cross-Site Scripting (XSS) in web templates? | 6 | 1 |
+| 5 | What makes a cryptographic algorithm weak or deprecated? | 12 | 10 |
 | 6 | How should API keys and secrets be managed in source code? | 3 | 3 |
-| 7 | What security logging practices help detect attacks early? | 17 | - |
+| 7 | What security logging practices help detect attacks early? | 17 | 10 |
 | 8 | How do I harden Kubernetes external API authentication and RBAC? | 1 | 1 |
 | 9 | Compare CSRF defences for cookie-based sessions and for JWTs sent in h | 2 | 1 |
 <!-- embeddings:end -->
 ### D12 · Embeddings
 
-- First full run (`local:BAAI/bge-small-en-v1.5`): 2,266 chunk texts, 142 requests, 17.3 min (1,037 s). Second run: embedded=0 requests=0 (the cache hit). (Also cached 992 of 2,266 chunks on `gemini-embedding-001` before hitting the free-tier daily quota.)
-- I chose `local:BAAI/bge-small-en-v1.5` at 128 numbers (or 384 numbers for full fidelity; keeping `gemini-embedding-001` at 768 numbers configured for cloud API) because `local:BAAI/bge-small-en-v1.5@128` matched 56% Hit@5 with higher MRR (0.34 vs 0.32) using 3x less vector memory (1.3 MB vs 3.8 MB).
-- A question both models got wrong: "How should passwords be stored according to the OWASP Password Storage Cheat Sheet?". Why (the chunk, the question, or the model?): The question + page expectation — general queries about storing passwords match higher-level `Key Management Cheat Sheet` and `Cryptographic Storage Cheat Sheet` chunks (0.822–0.843) ahead of `Password Storage Cheat Sheet` p.4 (`Argon2id` details) because the query doesn't mention hashing or Argon2id explicitly.
-- Best score of my unanswerable question 6: 0.76. Lowest best score of an answerable one: 0.77 (`local:BAAI/bge-small-en-v1.5 @ 384`, Q3) / 0.80 (`@ 128`, Q3).
+- First full run (`local:BAAI/bge-small-en-v1.5`): 2,266 chunk texts, 142 requests, 17.3 min (1,037 s). Second run: embedded=0 requests=0 (the cache hit). Also cached 992 of 2,266 chunks on `gemini-embedding-001` before hitting the free-tier daily quota, and embedded all 2,266 chunks on `local:BAAI/bge-base-en-v1.5` (768 dims).
+- I chose `local:BAAI/bge-base-en-v1.5` at 768 numbers because it outperformed `local:BAAI/bge-small-en-v1.5` (384 numbers) with 67% Hit@5 against 56% and 0.50 MRR against 0.32, moving XSS (Q4) and CSRF (Q10) to rank 1 and SQL Injection (Q2) to rank 2 at 7.5 MB of vector memory.
+- A question both models got wrong: "How should passwords be stored according to the OWASP Password Storage Cheat Sheet?". Why (the chunk, the question, or the model?): The question + page expectation — general queries about storing passwords match higher-level `Key Management Cheat Sheet` and `Cryptographic Storage Cheat Sheet` chunks ahead of `Password Storage Cheat Sheet` p.4 (`Argon2id` details) because the query doesn't mention hashing or Argon2id explicitly.
+- Best score of my unanswerable question 6: 0.75 (`local:BAAI/bge-base-en-v1.5`). Lowest best score of an answerable one: 0.73 (`local:BAAI/bge-base-en-v1.5`, Q3).
 
 ### One thing that went wrong today, and how I fixed it
-`gemini-embedding-001` hit Google's free-tier per-minute and daily `HTTP 429` quota after embedding 992 of 2,266 chunks. Because `embedding_cache` commits batch-by-batch keyed by `(sha256, model, dims)`, all 992 vectors were preserved and I switched seamlessly to `local:BAAI/bge-small-en-v1.5` via `fastembed` on CPU to embed all 2,266 chunks with zero quota limits.
+`gemini-embedding-001` hit Google's free-tier per-minute and daily `HTTP 429` quota after embedding 992 of 2,266 chunks. Because `embedding_cache` commits batch-by-batch keyed by `(sha256, model, dims)`, all 992 vectors were preserved and I switched seamlessly to local `fastembed` models (`BAAI/bge-small-en-v1.5` and `BAAI/bge-base-en-v1.5`) on CPU to embed all 2,266 chunks and compare two distinct models with zero quota limits.git add NOTES.md
