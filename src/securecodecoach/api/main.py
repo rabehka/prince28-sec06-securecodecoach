@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from securecodecoach.api.routes import search
 from securecodecoach.api.routes.chat import PROMPT_VERSION, load_prompt
 from securecodecoach.api.routes.chat import router as chat_router
 from securecodecoach.api.routes.documents import router as documents_router
@@ -18,6 +19,7 @@ from securecodecoach.api.routes.ingest import router as ingest_router
 from securecodecoach.config import Settings, get_settings
 from securecodecoach.db.llm_calls import LlmCallRepository
 from securecodecoach.db.session import AsyncSessionLocal, engine
+from securecodecoach.ingest.embed import build_embedder
 from securecodecoach.llm.gateway import build_gateway
 from securecodecoach.logging_setup import request_id_var, setup_logging
 
@@ -36,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             from securecodecoach.workers.main import run_embedded
 
             worker = asyncio.create_task(run_embedded(settings))
+        app.state.embedder = build_embedder(settings)
         yield
         if worker:
             worker.cancel()
@@ -43,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await worker
         if getattr(app.state, "queue", None):
             await app.state.queue.close()
+        if app.state.embedder is not None and hasattr(app.state.embedder, "aclose"):
+            await app.state.embedder.aclose()
         await engine.dispose()
 
     usage_repo = LlmCallRepository(AsyncSessionLocal)
@@ -58,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.usage_repo = usage_repo
     app.state.gateway = build_gateway(settings, recorder=usage_repo.record)
     app.state.system_prompt = load_prompt(settings.prompts_dir, PROMPT_VERSION)
+    app.state.query_vectors = {}
 
     @app.middleware("http")
     async def add_request_id(request: Request, call_next):
@@ -110,6 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(documents_router)
     app.include_router(chat_router, prefix="/v1")
     app.include_router(ingest_router, prefix="/v1")
+    app.include_router(search.router, prefix="/v1")
 
     @app.get("/")
     async def home():
