@@ -1,4 +1,4 @@
-"""One job = one document: get the file, parse it, extract its record, chunk it, embed it.
+"""One job = one document: get the file, parse, extract, chunk, embed, index.
 
 A job can run twice (the worker died, or a retry). That is safe, because every step first
 checks what is already in the database: a document is identified by its content hash.
@@ -25,6 +25,7 @@ from securecodecoach.ingest.fetch import RETRYABLE, HostGate, Robots, Source, fe
 from securecodecoach.ingest.parse import ParseError, parse_file
 from securecodecoach.ingest.store import document_id, save_document, save_failure
 from securecodecoach.llm.extract import document_text, extract, save
+from securecodecoach.retrieval.vector import index_embeddings
 
 logger = logging.getLogger("securecodecoach.worker")
 GITHUB_BLOB = re.compile(r"^https://github\.com/([^/]+/[^/]+)/blob/[^/]+/(.+)$")
@@ -169,7 +170,10 @@ async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[s
             if error.status in (400, 401, 403, 404):  # a wrong key or model: retrying won't help
                 raise Permanent(f"embed: {error}") from error
             raise  # 429, 5xx, network: the queue tries again in 30 s
-        status = "done" if made["embedded"] else status
+        indexed = await index_embeddings(  # cache -> chunks.embedding: now they can be found
+            session, embedder.model, embedder.dims, settings.chunk_strategy, document.id
+        )
+        status = "done" if made["embedded"] or indexed else status
     if problem:
         raise Permanent(problem)
     return status, pages

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from securecodecoach.api.deps import get_usage_repo
 from securecodecoach.api.main import create_app
 from securecodecoach.llm.gateway import FakeLLM, LLMError, LLMGateway
 
@@ -36,6 +37,7 @@ def _make_test_app(primary_script=None, fallback_script=None):
     primary = FakeLLM("gemini", "gemini-3.8-flash", primary_script or ["Use parameterized SQL."])
     fallback = FakeLLM("groq", "openai/gpt-oss-20b", fallback_script or ["Fallback safe SQL."])
     app.state.usage_repo = usage_repo
+    app.dependency_overrides[get_usage_repo] = lambda: usage_repo
     app.state.gateway = LLMGateway([primary, fallback], recorder=usage_repo.record)
     return app, usage_repo
 

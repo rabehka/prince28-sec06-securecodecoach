@@ -207,3 +207,41 @@ Rank of the first right chunk for every question (- = not in the top 20):
 
 ### One thing that went wrong today, and how I fixed it
 `gemini-embedding-001` hit Google's free-tier per-minute and daily `HTTP 429` quota after embedding 992 of 2,266 chunks. Because `embedding_cache` commits batch-by-batch keyed by `(sha256, model, dims)`, all 992 vectors were preserved and I switched seamlessly to local `fastembed` models (`BAAI/bge-small-en-v1.5` and `BAAI/bge-base-en-v1.5`) on CPU to embed all 2,266 chunks and compare two distinct models with zero quota limits.git add NOTES.md
+
+## D13 · The index: recall against speed
+
+<!-- index:start -->
+1,272 vectors, 50 queries, k = 10.
+
+| Search | recall@10 | p95 ms | median ms |
+|---|---|---|---|
+| Exact (no index) | 100% | 90.9 | 60.7 |
+| HNSW, ef_search = 10 | 99% | 90.7 | 54.1 |
+| HNSW, ef_search = 40 | 99% | 65.0 | 45.1 |
+| HNSW, ef_search = 100 | 99% | 92.6 | 46.2 |
+
+EXPLAIN ANALYZE (ef_search = 10):
+
+```
+Limit  (cost=111.30..191.84 rows=10 width=12) (actual time=0.214..0.254 rows=10.00 loops=1)
+  Buffers: shared hit=230
+  ->  Index Scan using ix_chunks_embedding_hnsw on chunks  (cost=111.30..6876.76 rows=840 width=12) (actual time=0.213..0.252 rows=10.00 loops=1)
+        Order By: (embedding <=> '[...]'::vector)
+        Filter: ((embedding IS NOT NULL) AND ((strategy)::text = 'structure'::text))
+        Index Searches: 1
+        Buffers: shared hit=230
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.111 ms
+Execution Time: 0.298 ms
+```
+<!-- index:end -->
+### D13 · Search
+
+- Question 1: the page from my Answer key is at rank 1 (score 0.816 ). Top score of question 6 (unanswerable): 0.7075
+- A filter I tried: ?doc_kind=guideline → 5 results
+- ef_search I keep: 40 , because it achieves 99% recall@10 with the lowest p95 latency (65.0 ms vs 90.9 ms exact)
+- Live: /v1/search on my live URL answered in ___ s (awake)
+
+### One thing that went wrong today, and how I fixed it
+Hits a 429 quota error mid-way through `embed_corpus.py`, so I indexed the already-cached 1,272 chunks directly into `chunks.embedding` using `index_embeddings()`. Also fixed missing `app.state.embedder`, `app.state.query_vectors`, and the `get_usage_repo` override in unit tests.
