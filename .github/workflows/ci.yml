@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres  # pragma: allowlist secret
@@ -116,7 +116,6 @@ jobs:
         run: uv run alembic upgrade head
       - name: Trigger Render deploy hook
         run: curl -fsS "${{ secrets.RENDER_DEPLOY_HOOK }}"
-
       - name: Wait for live /health to reflect new commit
         env:
           RENDER_URL: ${{ secrets.RENDER_URL }}
